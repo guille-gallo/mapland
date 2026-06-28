@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@guille-gallo/auth-kit':
-        specifier: ^0.2.0
-        version: 0.2.0(@supabase/supabase-js@2.107.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+        specifier: ^0.3.0
+        version: 0.3.0(@supabase/supabase-js@2.107.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       '@supabase/supabase-js':
         specifier: ^2.107.0
         version: 2.107.0
@@ -701,8 +701,8 @@ packages:
     resolution: {integrity: sha512-vBZP4NlzfOlerQTnba4aqZoMhE/a9HY7HRqoOPaETQcSQuWEIyZMHGfVu6w9wGtGK5fED5qRs2DteVCjOH60sA==}
     engines: {node: '>=14'}
 
-  '@guille-gallo/auth-kit@0.2.0':
-    resolution: {integrity: sha512-G24V1Z7WbtBSujR0rfgNZ7I4NodUGCnhi1DxdQPE0vZ3jr7j5BGzQBtd4ve7N9bYBaotD8VIIyI60XzklThLoQ==}
+  '@guille-gallo/auth-kit@0.3.0':
+    resolution: {integrity: sha512-xNM+nFEs/Y3zNRAc1sbD3xH1Tam6z5ZiWePXfKwIXe9lpD9cJgIcYOdM1FH1dNQDYs5uheepUIaMhfv6uX7VJA==}
     peerDependencies:
       '@supabase/supabase-js': ^2
       react: ^19
@@ -3220,7 +3220,7 @@ snapshots:
 
   '@fastify/busboy@2.1.1': {}
 
-  '@guille-gallo/auth-kit@0.2.0(@supabase/supabase-js@2.107.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)':
+  '@guille-gallo/auth-kit@0.3.0(@supabase/supabase-js@2.107.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)':
     dependencies:
       '@supabase/supabase-js': 2.107.0
       react: 19.2.6
