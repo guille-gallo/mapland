@@ -5,4 +5,4 @@ allowBuilds:
 # minimumReleaseAge (24h) catches up to the new version. Remove
 # once auth-kit@0.1.0 is older than 24h on the registry.
 minimumReleaseAgeExclude:
-  - '@guille-gallo/auth-kit@0.1.0'
+  - '@guille-gallo/auth-kit'

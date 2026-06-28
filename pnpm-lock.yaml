@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@guille-gallo/auth-kit':
-        specifier: ^0.1.0
-        version: 0.1.0(@supabase/supabase-js@2.107.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+        specifier: ^0.2.0
+        version: 0.2.0(@supabase/supabase-js@2.107.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       '@supabase/supabase-js':
         specifier: ^2.107.0
         version: 2.107.0
@@ -701,8 +701,8 @@ packages:
     resolution: {integrity: sha512-vBZP4NlzfOlerQTnba4aqZoMhE/a9HY7HRqoOPaETQcSQuWEIyZMHGfVu6w9wGtGK5fED5qRs2DteVCjOH60sA==}
     engines: {node: '>=14'}
 
-  '@guille-gallo/auth-kit@0.1.0':
-    resolution: {integrity: sha512-FnSbs8xK6NYkXDZoUdAAtvN3xSSK7RUB0vTnxTMChQcfnoYLg74sVPex8fCa9sHl8I+SrLLbt5tSwcP49Zqj0A==}
+  '@guille-gallo/auth-kit@0.2.0':
+    resolution: {integrity: sha512-G24V1Z7WbtBSujR0rfgNZ7I4NodUGCnhi1DxdQPE0vZ3jr7j5BGzQBtd4ve7N9bYBaotD8VIIyI60XzklThLoQ==}
     peerDependencies:
       '@supabase/supabase-js': ^2
       react: ^19
@@ -2516,6 +2516,7 @@ packages:
 
   stream-to-promise@2.2.0:
     resolution: {integrity: sha512-HAGUASw8NT0k8JvIVutB2Y/9iBk7gpgEyAudXwNJmZERdMITGdajOa4VJfD/kNiA3TppQpTP4J+CtcHwdzKBAw==}
+    deprecated: Deprecated. Use node:stream/promises and node:stream/consumers instead.
 
   strip-final-newline@2.0.0:
     resolution: {integrity: sha512-BrpvfNAE3dcvq7ll3xVumzjKjZQ5tI1sEUIKr3Uoks0XUl45St3FlatVqef9prk4jRDzhW6WZg+3bk93y6pLjA==}
@@ -3219,7 +3220,7 @@ snapshots:
 
   '@fastify/busboy@2.1.1': {}
 
-  '@guille-gallo/auth-kit@0.1.0(@supabase/supabase-js@2.107.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)':
+  '@guille-gallo/auth-kit@0.2.0(@supabase/supabase-js@2.107.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)':
     dependencies:
       '@supabase/supabase-js': 2.107.0
       react: 19.2.6
