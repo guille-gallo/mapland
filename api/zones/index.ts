@@ -1,104 +1,80 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { createClient } from '@supabase/supabase-js'
+import { getSql, setCors, FEATURE_SQL } from '../_utils/db.js'
 
 /**
- * GET /api/zones
- * 
- * Returns all zones as a GeoJSON FeatureCollection.
- * Used by mobile apps to fetch zones for geofencing.
- * 
- * Response:
- * {
- *   "type": "FeatureCollection",
- *   "features": [
- *     {
- *       "type": "Feature",
- *       "id": "uuid",
- *       "properties": {
- *         "name": "Zone Name",
- *         "zoneType": "danger" | "suggested",
- *         "message": "Message shown when entering zone"
- *       },
- *       "geometry": { "type": "Polygon", "coordinates": [...] }
- *     }
- *   ]
- * }
+ * /api/zones
+ *
+ * GET    → all zones as a GeoJSON FeatureCollection (newest first)
+ * PUT    → replace all zones with the FeatureCollection in the body; returns the saved collection
+ * DELETE → delete all zones
+ *
+ * TODO: protect PUT/DELETE with Neon Auth (step 2 of the migration).
  */
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+interface FeatureRow {
+  feature: unknown
 }
 
-interface ZoneRow {
-  id: string
-  name: string
-  zone_type: string
-  geometry: unknown
-  message: string | null
-  created_at: string
-  updated_at: string
-}
+const asCollection = (rows: FeatureRow[]) => ({
+  type: 'FeatureCollection',
+  features: rows.map((r) => r.feature),
+})
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  // Set CORS headers
-  Object.entries(corsHeaders).forEach(([key, value]) => {
-    res.setHeader(key, value)
-  })
-
-  // Handle preflight
-  if (req.method === 'OPTIONS') {
-    return res.status(204).end()
-  }
-
-  // Only allow GET
-  if (req.method !== 'GET') {
-    return res.status(405).json({ error: 'Method not allowed' })
-  }
-
-  // Check environment variables
-  const supabaseUrl = process.env.SUPABASE_URL
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY
-
-  if (!supabaseUrl || !supabaseServiceKey) {
-    console.error('Missing Supabase environment variables')
-    return res.status(500).json({ error: 'Server configuration error' })
-  }
+  setCors(res, 'GET, PUT, DELETE')
+  if (req.method === 'OPTIONS') return res.status(204).end()
 
   try {
-    const supabase = createClient(supabaseUrl, supabaseServiceKey)
+    const sql = getSql()
 
-    const { data, error } = await supabase
-      .from('zones')
-      .select('*')
-      .order('created_at', { ascending: false })
-
-    if (error) {
-      console.error('Supabase error:', error)
-      return res.status(500).json({ error: 'Failed to fetch zones' })
+    if (req.method === 'GET') {
+      const rows = (await sql.query(
+        `SELECT ${FEATURE_SQL} FROM zones ORDER BY created_at DESC`
+      )) as FeatureRow[]
+      return res.status(200).json(asCollection(rows))
     }
 
-    // Convert to GeoJSON FeatureCollection
-    const featureCollection = {
-      type: 'FeatureCollection',
-      features: ((data || []) as ZoneRow[]).map((row) => ({
-        type: 'Feature',
-        id: row.id,
-        properties: {
-          name: row.name,
-          zoneType: row.zone_type,
-          message: row.message,
-          createdAt: row.created_at,
-          updatedAt: row.updated_at,
-        },
-        geometry: row.geometry,
-      })),
+    if (req.method === 'PUT') {
+      const features = req.body?.features
+      if (!Array.isArray(features)) {
+        return res.status(400).json({ error: 'Body must be a GeoJSON FeatureCollection' })
+      }
+
+      const zones = features.map((f) => {
+        const p = f?.properties ?? {}
+        const zoneType = p.zoneType || 'danger'
+        return {
+          // Boundary zones may have an empty name; others fall back to 'Unnamed Zone'
+          name: zoneType === 'boundary' ? p.name || '' : p.name || 'Unnamed Zone',
+          zoneType,
+          message: p.message || null,
+          geometry: f?.geometry,
+        }
+      })
+
+      // Delete + insert atomically
+      const [, inserted] = await sql.transaction([
+        sql.query('DELETE FROM zones'),
+        sql.query(
+          `INSERT INTO zones (name, zone_type, message, geometry)
+           SELECT z->>'name', z->>'zoneType', z->>'message',
+                  ST_SetSRID(ST_GeomFromGeoJSON(z->'geometry'), 4326)
+           FROM json_array_elements($1::json) AS z
+           RETURNING ${FEATURE_SQL}`,
+          [JSON.stringify(zones)]
+        ),
+      ])
+      return res.status(200).json(asCollection(inserted as FeatureRow[]))
     }
 
-    return res.status(200).json(featureCollection)
+    if (req.method === 'DELETE') {
+      await sql.query('DELETE FROM zones')
+      return res.status(204).end()
+    }
+
+    return res.status(405).json({ error: 'Method not allowed' })
   } catch (err) {
-    console.error('Unexpected error:', err)
+    console.error('zones API error:', err)
     return res.status(500).json({ error: 'Internal server error' })
   }
 }

@@ -46,3 +46,4 @@ dist-ssr
 
 docs/TODO.md
 .env*.local
+.neon
