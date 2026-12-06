@@ -1,5 +1,7 @@
-import { supabase } from './supabase'
-import type { RealtimeChannel } from '@supabase/supabase-js'
+import { apiRequest } from './config'
+import { getRealtimeClient } from './realtime'
+import { subscribeLive } from './liveQuery'
+import type { SealedLiveQuery } from '@neon/realtime/client'
 
 /**
  * Message types
@@ -45,84 +47,98 @@ export const BACKOFFICE_CHANNEL = 'mapland:backoffice'
 
 type MessageCallback = (message: ChatMessage) => void
 
+/** Row of the messages table, as delivered by the live query / API */
+interface MessageRow {
+  id: string
+  type: MessageType
+  content: string | null
+  command: ChatMessage['command'] | null
+  sender_id: string
+  sender_name: string
+  sender_type: SenderType
+  recipient_id: string
+  created_at: Date | string
+}
+
+const rowToChatMessage = (row: MessageRow): ChatMessage => ({
+  id: row.id,
+  type: row.type,
+  content: row.content ?? undefined,
+  command: row.command ?? undefined,
+  sender: { id: row.sender_id, name: row.sender_name, type: row.sender_type },
+  recipientId: row.recipient_id,
+  timestamp: new Date(row.created_at).toISOString(),
+})
+
 /**
- * Service for bidirectional messaging
+ * Service for bidirectional messaging with the backoffice.
+ * Messages are stored in Neon (/api/messages) and received live via a Neon Realtime
+ * live query of this user's conversation (/api/messages/live).
  */
 class MessagingService {
-  private channel: RealtimeChannel | null = null
-  private backofficeChannel: RealtimeChannel | null = null
+  private stopLive: (() => void) | null = null
   private userId: string | null = null
   private userName: string | null = null
   private callbacks: Set<MessageCallback> = new Set()
+  private seen = new Set<string>()
 
   /**
    * Initialize messaging for a user
    */
   async initialize(userId: string, userName: string): Promise<void> {
-    if (!supabase) {
-      console.warn('[Messaging] Supabase not configured')
-      return
-    }
-
     // Cleanup existing subscription
     await this.disconnect()
 
     this.userId = userId
     this.userName = userName
-    const channelName = getMessageChannel(userId)
 
-    console.log('[Messaging] Subscribing to:', channelName)
+    const client = getRealtimeClient()
+    if (!client) {
+      console.warn('[Messaging] Realtime not configured')
+      return
+    }
 
-    // Subscribe to receive messages
-    this.channel = supabase.channel(channelName)
+    console.log('[Messaging] Subscribing to conversation of:', userId)
+    let initialLoaded = false
 
-    this.channel.on('broadcast', { event: 'message' }, ({ payload }) => {
-      const message = payload as ChatMessage
-      console.log('[Messaging] Received:', message)
-      
-      // Notify all callbacks
-      this.callbacks.forEach(cb => cb(message))
-    })
-
-    await this.channel.subscribe((status) => {
-      console.log('[Messaging] Subscription status:', status)
-    })
-
-    // Setup backoffice channel for sending
-    this.backofficeChannel = supabase.channel(BACKOFFICE_CHANNEL)
-    await this.backofficeChannel.subscribe()
+    this.stopLive = subscribeLive(
+      client,
+      () => apiRequest<SealedLiveQuery<MessageRow>>('POST', '/messages/live', { userId }),
+      (snapshot) => {
+        if (snapshot.data === undefined) return
+        for (const row of snapshot.data) {
+          if (this.seen.has(row.id)) continue
+          this.seen.add(row.id)
+          // Messages that existed before this session started are history, not new events
+          if (initialLoaded) {
+            const message = rowToChatMessage(row)
+            console.log('[Messaging] Received:', message)
+            this.callbacks.forEach(cb => cb(message))
+          }
+        }
+        initialLoaded = true
+      },
+      (error) => console.warn('[Messaging] Live query fetch failed:', error.message)
+    )
   }
 
   /**
    * Send a message to backoffice
    */
   async sendMessage(content: string): Promise<ChatMessage | null> {
-    if (!supabase || !this.backofficeChannel || !this.userId || !this.userName) {
+    if (!this.userId || !this.userName) {
       console.warn('[Messaging] Cannot send: not initialized')
       return null
     }
 
-    const message: ChatMessage = {
-      id: `${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      type: 'text',
+    const row = await apiRequest<MessageRow>('POST', '/messages', {
+      sender: { id: this.userId, name: this.userName },
       content,
-      sender: {
-        id: this.userId,
-        name: this.userName,
-        type: 'mobile',
-      },
-      recipientId: 'backoffice',
-      timestamp: new Date().toISOString(),
-    }
-
-    console.log('[Messaging] Sending to backoffice:', message)
-
-    await this.backofficeChannel.send({
-      type: 'broadcast',
-      event: 'message',
-      payload: message,
     })
-
+    // Our own message also comes back through the live query: don't notify twice
+    this.seen.add(row.id)
+    const message = rowToChatMessage(row)
+    console.log('[Messaging] Sent to backoffice:', message)
     return message
   }
 
@@ -135,19 +151,12 @@ class MessagingService {
   }
 
   /**
-   * Disconnect from messaging channel
+   * Stop receiving messages
    */
   async disconnect(): Promise<void> {
-    if (supabase) {
-      if (this.channel) {
-        await supabase.removeChannel(this.channel)
-        this.channel = null
-      }
-      if (this.backofficeChannel) {
-        await supabase.removeChannel(this.backofficeChannel)
-        this.backofficeChannel = null
-      }
-    }
+    this.stopLive?.()
+    this.stopLive = null
+    this.seen.clear()
     this.userId = null
     this.userName = null
   }
@@ -163,8 +172,8 @@ class MessagingService {
    * Check if connected
    */
   isConnected(): boolean {
-    return this.channel !== null
+    return this.stopLive !== null
   }
 }
 
-export const messagingService = new MessagingService();
+export const messagingService = new MessagingService()

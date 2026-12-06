@@ -1,5 +1,4 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import Constants from 'expo-constants'
 
 // Types - mirrored from web app for consistency
 export type ZoneType = 'danger' | 'suggested' | 'boundary'
@@ -27,10 +26,7 @@ export interface ZonesGeoJSON {
   features: ZoneFeature[]
 }
 
-// API configuration
-const API_URL = Constants.expoConfig?.extra?.apiUrl 
-  || process.env.EXPO_PUBLIC_API_URL 
-  || 'https://mapland.vercel.app/api'
+import { API_URL } from './config'
 
 const CACHE_KEY = 'mapland:zones:cache'
 const CACHE_TTL = 5 * 60 * 1000 // 5 minutes (shorter for development)
