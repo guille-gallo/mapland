@@ -159,19 +159,19 @@ export default function Editor() {
     loadFeatureCollection(DEFAULT_ZONES)
   }
 
-  // Load zones from Supabase if available, otherwise from localStorage
-  const loadZonesFromSupabaseOrLocal = async () => {
+  // Load zones from the database if available, otherwise from localStorage
+  const loadZonesFromDatabaseOrLocal = async () => {
     if (zonesApi.isAvailable()) {
       try {
-        const supabaseData = await zonesApi.getAllAsGeoJSON()
-        if (supabaseData.features.length > 0) {
-          loadFeatureCollection(supabaseData)
+        const dbData = await zonesApi.getAllAsGeoJSON()
+        if (dbData.features.length > 0) {
+          loadFeatureCollection(dbData)
           // Also update localStorage to keep in sync
-          localStorage.setItem(ZONES_STORAGE_KEY, JSON.stringify(supabaseData))
+          localStorage.setItem(ZONES_STORAGE_KEY, JSON.stringify(dbData))
           return
         }
       } catch (error) {
-        console.warn('Failed to load from Supabase, falling back to localStorage:', error)
+        console.warn('Failed to load from the database, falling back to localStorage:', error)
       }
     }
     // Fallback to localStorage
@@ -229,8 +229,8 @@ export default function Editor() {
         map.addLayer(exclusionLayer)
         map.addLayer(vectorLayer)
         map.addLayer(vectorDrawLayer)
-        // Load zones from Supabase if available, otherwise localStorage
-        await loadZonesFromSupabaseOrLocal()
+        // Load zones from the database if available, otherwise localStorage
+        await loadZonesFromDatabaseOrLocal()
         loadSavedNewPolygons()
       })
       .catch((error) => {

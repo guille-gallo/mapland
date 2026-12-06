@@ -1,7 +1,7 @@
 /**
  * Realtime Location Tracking Types
  *
- * Protocol for Supabase Realtime Broadcast channel.
+ * Data model for live user tracking (Neon Realtime live query on user_locations).
  * Used by both web MapView (receiver) and mobile app (sender).
  *
  * Channel: 'mapland:tracking'
@@ -17,7 +17,7 @@
 
 /**
  * Unique identifier for a tracked user/device.
- * In production, this could be a Supabase Auth user ID.
+ * For now, a client-generated device ID.
  * For now, we use a simple client-generated ID.
  */
 export type UserId = string
@@ -131,7 +131,7 @@ export interface LeaveEvent {
 // ============================================================================
 
 /**
- * Supabase Realtime channel name for location tracking
+ * Legacy channel name (kept for reference)
  */
 export const TRACKING_CHANNEL = 'mapland:tracking'
 
