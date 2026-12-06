@@ -1,14 +1,12 @@
-import { getSupabaseClient } from '@guille-gallo/auth-kit'
+import { createClient } from '@supabase/supabase-js'
 
-export const supabase = new Proxy({} as ReturnType<typeof getSupabaseClient>, {
-  get(_target, prop) {
-    const client = getSupabaseClient()
-    const value = (client as unknown as Record<string | symbol, unknown>)[prop]
-    if (typeof value === 'function') {
-      return value.bind(client)
-    }
-    return value
-  },
-})
+/**
+ * Supabase client — used ONLY for Realtime broadcast channels (tracking/chat)
+ * until those move off Supabase. Null when VITE_SUPABASE_* are not set.
+ */
+const url = import.meta.env.VITE_SUPABASE_URL
+const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 
-export const isSupabaseConfigured = (): boolean => true
+export const supabase = url && anonKey ? createClient(url, anonKey) : null
+
+export const isSupabaseConfigured = (): boolean => supabase !== null

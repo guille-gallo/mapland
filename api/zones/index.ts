@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { getSql, setCors, FEATURE_SQL } from '../_utils/db.js'
+import { getAuthUser } from '../_utils/auth.js'
 
 /**
  * /api/zones
@@ -8,7 +9,7 @@ import { getSql, setCors, FEATURE_SQL } from '../_utils/db.js'
  * PUT    → replace all zones with the FeatureCollection in the body; returns the saved collection
  * DELETE → delete all zones
  *
- * TODO: protect PUT/DELETE with Neon Auth (step 2 of the migration).
+ * PUT and DELETE require a Neon Auth JWT: `Authorization: Bearer <token>`.
  */
 
 interface FeatureRow {
@@ -25,6 +26,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'OPTIONS') return res.status(204).end()
 
   try {
+    if ((req.method === 'PUT' || req.method === 'DELETE') && !(await getAuthUser(req))) {
+      return res.status(401).json({ error: 'Unauthorized' })
+    }
+
     const sql = getSql()
 
     if (req.method === 'GET') {

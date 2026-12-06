@@ -1,5 +1,6 @@
 import type { Feature, FeatureCollection, Polygon } from 'geojson'
 import type { ZoneType } from '../types/zone'
+import { getAuthToken } from './auth'
 
 /**
  * Zone data structure for API operations
@@ -55,9 +56,14 @@ function featureToZone(feature: Feature<Polygon>): Zone {
 const API_BASE = '/api/zones'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = await getAuthToken()
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init?.headers,
+    },
   })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
