@@ -8,8 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview",
-    "simulate": "node scripts/simulate-users.mjs"
+    "preview": "vite preview"
   },
   "dependencies": {
     "@neon/auth": "^0.8.2",
