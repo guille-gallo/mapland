@@ -12,7 +12,7 @@ React Native app for zone geofencing with real-time location tracking.
 ## Tech Stack
 
 - React Native (Expo managed workflow)
-- Supabase Realtime for location broadcasting
+- Location updates and chat via the Mapland API, stored in Neon; chat received live via Neon Realtime
 - Turf.js for client-side geofencing
 - React Native Maps for map display
 
@@ -36,9 +36,9 @@ npm install
 Create a `.env` file:
 
 ```env
-EXPO_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-EXPO_PUBLIC_SUPABASE_ANON_KEY=your_anon_key
 EXPO_PUBLIC_API_URL=https://mapland.vercel.app/api
+# Same value as NEON_REALTIME_URL in the web app's .env.local
+EXPO_PUBLIC_NEON_REALTIME_URL=wss://...
 ```
 
 ### Running
@@ -66,7 +66,8 @@ apps/mobile/
 │   ├── ZoneMap.tsx         # Map with zones
 │   └── AlertBanner.tsx     # Zone alert display
 ├── services/               # API and business logic
-│   ├── supabase.ts         # Supabase client
+│   ├── config.ts           # API / Realtime URLs
+│   ├── realtime.ts         # Neon Realtime client
 │   ├── zonesApi.ts         # Zones fetching
 │   ├── geofencing.ts       # Geofencing logic
 │   └── locationBroadcast.ts # Realtime broadcasting
@@ -95,7 +96,7 @@ This app shares types with the web app via symlink or copy:
 │      │                                                       │
 │      ├──→ Fetch zones from API → Cache locally              │
 │      │                                                       │
-│      ├──→ Connect to Supabase Realtime channel              │
+│      ├──→ Subscribe to chat (Neon Realtime live query)      │
 │      │                                                       │
 │      └──→ Start GPS watching                                 │
 │               │                                              │
@@ -107,7 +108,7 @@ This app shares types with the web app via symlink or copy:
 │        ┌───────┴───────┐                                    │
 │        ▼               ▼                                    │
 │   Geofence Check   Broadcast Location                       │
-│   (Turf.js local)  (Supabase Realtime)                     │
+│   (Turf.js local)  (POST /api/tracking)                    │
 │        │                   │                                │
 │        ▼                   ▼                                │
 │   Zone Alert?         Web MapView                           │

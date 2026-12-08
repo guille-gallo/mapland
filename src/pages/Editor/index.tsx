@@ -159,19 +159,19 @@ export default function Editor() {
     loadFeatureCollection(DEFAULT_ZONES)
   }
 
-  // Load zones from Supabase if available, otherwise from localStorage
-  const loadZonesFromSupabaseOrLocal = async () => {
+  // Load zones from the database if available, otherwise from localStorage
+  const loadZonesFromDatabaseOrLocal = async () => {
     if (zonesApi.isAvailable()) {
       try {
-        const supabaseData = await zonesApi.getAllAsGeoJSON()
-        if (supabaseData.features.length > 0) {
-          loadFeatureCollection(supabaseData)
+        const dbData = await zonesApi.getAllAsGeoJSON()
+        if (dbData.features.length > 0) {
+          loadFeatureCollection(dbData)
           // Also update localStorage to keep in sync
-          localStorage.setItem(ZONES_STORAGE_KEY, JSON.stringify(supabaseData))
+          localStorage.setItem(ZONES_STORAGE_KEY, JSON.stringify(dbData))
           return
         }
       } catch (error) {
-        console.warn('Failed to load from Supabase, falling back to localStorage:', error)
+        console.warn('Failed to load from the database, falling back to localStorage:', error)
       }
     }
     // Fallback to localStorage
@@ -229,8 +229,8 @@ export default function Editor() {
         map.addLayer(exclusionLayer)
         map.addLayer(vectorLayer)
         map.addLayer(vectorDrawLayer)
-        // Load zones from Supabase if available, otherwise localStorage
-        await loadZonesFromSupabaseOrLocal()
+        // Load zones from the database if available, otherwise localStorage
+        await loadZonesFromDatabaseOrLocal()
         loadSavedNewPolygons()
       })
       .catch((error) => {
@@ -424,31 +424,6 @@ export default function Editor() {
     alert('Exported GeoJSON copied to clipboard! You can now paste it into geojson.io (also in console).')
   }
 
-  const saveZones = () => {
-    const confirmed = window.confirm('Save current zones and new polygons? This will overwrite the stored data.')
-    if (!confirmed) return
-
-    try {
-      const zones = serializeFeatures()
-      const newPolygons = serializeNewPolygons()
-      
-      localStorage.setItem(ZONES_STORAGE_KEY, JSON.stringify(zones))
-      localStorage.setItem(NEW_POLYGONS_STORAGE_KEY, JSON.stringify(newPolygons))
-      
-      // Dispatch event with combined data for MapView
-      const combinedFC: FeatureCollection = {
-        type: 'FeatureCollection',
-        features: [...zones.features, ...newPolygons.features]
-      }
-      
-      window.dispatchEvent(new CustomEvent<FeatureCollection | null>('zones-updated', { detail: combinedFC }))
-      alert('Zones and new polygons saved locally.')
-    } catch (error) {
-      console.error('Failed to save zones and new polygons', error)
-      alert('Failed to save data. Check console for details.')
-    }
-  }
-
   const clearAll = () => {
     const confirmed = window.confirm('Clear all danger and suggested zones? The boundary zone will be preserved.')
     if (!confirmed) return
@@ -492,14 +467,15 @@ export default function Editor() {
     window.dispatchEvent(new CustomEvent<FeatureCollection | null>('zones-updated', { detail: remainingFC }))
   }
 
-  const publishToSupabase = async () => {
+  // Save = publish all zones to the database (also refreshes the local copy)
+  const saveZones = async () => {
     if (!zonesApi.isAvailable()) {
-      alert('Supabase is not configured. Please set up environment variables.')
+      alert('Database is not available.')
       return
     }
 
     const confirmed = window.confirm(
-      'Publish all zones to Supabase? This will replace all zones in the database with your current zones.'
+      'Save all zones? This will replace all zones in the database with your current zones.'
     )
     if (!confirmed) return
 
@@ -528,7 +504,7 @@ export default function Editor() {
       await zonesApi.publishAll(featureCollection)
       
       // After successful publish, merge new polygons into zones layer and clear new polygons
-      // This keeps the Editor in sync with what's now in Supabase
+      // This keeps the Editor in sync with what's now in the database
       const newPolygonFeatures = vectorDrawSrc.getFeatures()
       newPolygonFeatures.forEach(f => vectorSrc.addFeature(f))
       vectorDrawSrc.clear()
@@ -538,10 +514,10 @@ export default function Editor() {
       localStorage.setItem(ZONES_STORAGE_KEY, JSON.stringify(mergedZones))
       localStorage.removeItem(NEW_POLYGONS_STORAGE_KEY)
       
-      alert(`Successfully published ${allFeatures.length} zone(s) to Supabase!`)
+      alert(`Saved ${allFeatures.length} zone(s).`)
     } catch (error) {
-      console.error('Failed to publish zones:', error)
-      alert(`Failed to publish zones: ${error instanceof Error ? error.message : 'Unknown error'}`)
+      console.error('Failed to save zones:', error)
+      alert(`Failed to save zones: ${error instanceof Error ? error.message : 'Unknown error'}`)
     } finally {
       setIsPublishing(false)
     }
@@ -620,9 +596,7 @@ export default function Editor() {
         onSave={saveZones}
         onExport={exportGeoJSON}
         onClear={clearAll}
-        onPublish={publishToSupabase}
         isPublishing={isPublishing}
-        isSupabaseConfigured={zonesApi.isAvailable()}
       />
       <ZoneListSidebar
         vectorSrc={vectorSrc}

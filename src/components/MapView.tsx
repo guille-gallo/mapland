@@ -16,7 +16,7 @@ const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string | undefined
 const ZONES_STORAGE_KEY = 'mapland:zones'
 const NEW_POLYGONS_STORAGE_KEY = 'mapland:new-polygons'
 
-type DataSource = 'supabase' | 'localStorage' | 'default'
+type DataSource = 'database' | 'localStorage' | 'default'
 
 interface LoadingState {
   isLoading: boolean
@@ -107,16 +107,16 @@ export default function MapView() {
     }
   }, [getStoredZones, getStoredNewPolygons])
 
-  // Fetch zones from Supabase or fallback to localStorage
+  // Fetch zones from the database or fallback to localStorage
   const fetchZones = useCallback(async (): Promise<{ data: FeatureCollection; source: DataSource }> => {
-    // Try Supabase first if configured
+    // Try the database first
     if (zonesApi.isAvailable()) {
       try {
-        const supabaseData = await zonesApi.getAllAsGeoJSON()
-        if (supabaseData.features.length > 0) {
-          return { data: supabaseData, source: 'supabase' }
+        const dbData = await zonesApi.getAllAsGeoJSON()
+        if (dbData.features.length > 0) {
+          return { data: dbData, source: 'database' }
         }
-        // Supabase is available but empty - check localStorage
+        // Database is available but empty - check localStorage
         const localData = getCombinedLocalFeatures()
         if (localData.features.length > 0) {
           return { data: localData, source: 'localStorage' }
@@ -124,7 +124,7 @@ export default function MapView() {
         // Both empty, use default
         return { data: DEFAULT_ZONES, source: 'default' }
       } catch (error) {
-        console.warn('Failed to fetch from Supabase, falling back to localStorage:', error)
+        console.warn('Failed to fetch from the database, falling back to localStorage:', error)
         // Fall through to localStorage
       }
     }
@@ -438,7 +438,7 @@ export default function MapView() {
       displayZones(fc)
       upsertExclusionSource(fc, true)
       
-      const sourceLabel = source === 'supabase' ? 'cloud' : source === 'localStorage' ? 'local' : 'default'
+      const sourceLabel = source === 'database' ? 'cloud' : source === 'localStorage' ? 'local' : 'default'
       setStatus(`Loaded ${fc.features.length} zone(s) from ${sourceLabel}`)
       setLoadingState({ isLoading: false, error: null, source })
     }
@@ -627,7 +627,7 @@ export default function MapView() {
   const getStatusIcon = () => {
     if (loadingState.isLoading) return '⏳'
     if (loadingState.error) return '⚠️'
-    if (loadingState.source === 'supabase') return '☁️'
+    if (loadingState.source === 'database') return '☁️'
     if (loadingState.source === 'localStorage') return '💾'
     return '📍'
   }

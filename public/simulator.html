@@ -175,23 +175,13 @@
   </p>
 
   <script type="module">
-    import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm'
+    // Sends simulated users to the Mapland API (same origin); the map sees them live via Neon Realtime
+    const API = '/api/tracking'
+    const send = (method, body) =>
+      fetch(API, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then((res) => { if (!res.ok) log(`${method} ${API} → ${res.status}`, 'error'); return res.ok })
+        .catch((err) => { log(`${method} ${API} failed: ${err.message}`, 'error'); return false })
 
-    // Get env vars from meta tags or hardcode for testing
-    const SUPABASE_URL = document.querySelector('meta[name="supabase-url"]')?.content 
-      || prompt('Enter your Supabase URL:', 'https://your-project.supabase.co')
-    const SUPABASE_KEY = document.querySelector('meta[name="supabase-key"]')?.content
-      || prompt('Enter your Supabase Anon Key:')
-
-    if (!SUPABASE_URL || !SUPABASE_KEY) {
-      log('Missing Supabase credentials', 'error')
-      throw new Error('Missing credentials')
-    }
-
-    const supabase = createClient(SUPABASE_URL, SUPABASE_KEY)
-    const CHANNEL = 'mapland:tracking'
-
-    let channel = null
     let intervalId = null
     let users = [
       {
@@ -243,61 +233,31 @@
     }
 
     async function startSimulation() {
-      try {
-        channel = supabase.channel(CHANNEL)
-        
-        await channel.subscribe((status) => {
-          log(`Channel: ${status}`, status === 'SUBSCRIBED' ? 'info' : 'error')
-          
-          const dot = document.getElementById('statusDot')
-          const text = document.getElementById('statusText')
-          
-          if (status === 'SUBSCRIBED') {
-            dot.classList.add('connected')
-            text.textContent = 'Connected & Broadcasting'
-            document.getElementById('startBtn').disabled = true
-            document.getElementById('stopBtn').disabled = false
-          } else {
-            dot.classList.remove('connected')
-            text.textContent = status
-          }
-        })
+      document.getElementById('statusDot').classList.add('connected')
+      document.getElementById('statusText').textContent = 'Sending locations'
+      document.getElementById('startBtn').disabled = true
+      document.getElementById('stopBtn').disabled = false
 
-        // Start broadcasting
+      broadcast()
+      intervalId = setInterval(() => {
+        moveUsers()
         broadcast()
-        intervalId = setInterval(() => {
-          moveUsers()
-          broadcast()
-        }, 3000)
+      }, 3000)
 
-        log('Simulation started', 'info')
-      } catch (err) {
-        log(`Error: ${err.message}`, 'error')
-      }
+      log('Simulation started', 'info')
     }
 
-    function stopSimulation() {
+    async function stopSimulation() {
       if (intervalId) {
         clearInterval(intervalId)
         intervalId = null
       }
 
-      // Send leave events
-      users.forEach(u => {
-        channel?.send({
-          type: 'broadcast',
-          event: 'leave',
-          payload: { userId: u.userId, timestamp: new Date().toISOString() }
-        })
-      })
-
-      if (channel) {
-        supabase.removeChannel(channel)
-        channel = null
-      }
+      // Remove simulated users from the map
+      await Promise.all(users.map(u => send('DELETE', { userId: u.userId })))
 
       document.getElementById('statusDot').classList.remove('connected')
-      document.getElementById('statusText').textContent = 'Disconnected'
+      document.getElementById('statusText').textContent = 'Stopped'
       document.getElementById('startBtn').disabled = false
       document.getElementById('stopBtn').disabled = true
 
@@ -333,29 +293,17 @@
           timestamp: new Date().toISOString(),
         }
 
-        channel?.send({
-          type: 'broadcast',
-          event: 'location',
-          payload,
-        })
+        send('POST', payload)
       })
 
-      log(`Broadcast ${users.length} locations`, 'broadcast')
+      log(`Sent ${users.length} locations`, 'broadcast')
     }
 
     function triggerSOS() {
       const user = users[0] // Alice
       user.status = user.status === 'sos' ? 'active' : 'sos'
       
-      channel?.send({
-        type: 'broadcast',
-        event: 'status',
-        payload: {
-          user: { userId: user.userId },
-          status: user.status,
-          timestamp: new Date().toISOString(),
-        },
-      })
+      send('PATCH', { userId: user.userId, status: user.status })
 
       log(`${user.displayName} status: ${user.status.toUpperCase()}`, user.status === 'sos' ? 'error' : 'info')
       updateUI()

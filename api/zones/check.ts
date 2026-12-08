@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { createClient } from '@supabase/supabase-js'
+import { getSql } from '../_utils/db.js'
 
 /**
  * POST /api/zones/check
@@ -81,28 +81,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'Longitude must be between -180 and 180' })
   }
 
-  // Check environment variables
-  const supabaseUrl = process.env.SUPABASE_URL
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY
-
-  if (!supabaseUrl || !supabaseServiceKey) {
-    console.error('Missing Supabase environment variables')
-    return res.status(500).json({ error: 'Server configuration error' })
-  }
-
   try {
-    const supabase = createClient(supabaseUrl, supabaseServiceKey)
+    const sql = getSql()
 
-    // Call the PostGIS function to check if point is in any zone
-    const { data, error } = await supabase.rpc('check_point_in_zones', {
-      lng: longitude,
-      lat: latitude,
-    })
-
-    if (error) {
-      console.error('Supabase RPC error:', error)
-      return res.status(500).json({ error: 'Failed to check point location' })
-    }
+    // PostGIS function: which zones contain this point
+    const data = (await sql.query('SELECT * FROM check_point_in_zones($1, $2)', [
+      longitude,
+      latitude,
+    ])) as CheckPointRow[]
 
     const zones = ((data || []) as CheckPointRow[]).map((row) => ({
       id: row.zone_id,

@@ -11,8 +11,8 @@ interface UseZonesResult {
   isLoading: boolean
   /** Error message if any */
   error: string | null
-  /** Whether Supabase is configured */
-  isSupabaseConfigured: boolean
+  /** Whether the database API is available */
+  isDatabaseAvailable: boolean
   /** Refresh zones from database */
   refresh: () => Promise<void>
   /** Publish a FeatureCollection to database (replaces all) */
@@ -22,7 +22,7 @@ interface UseZonesResult {
 }
 
 /**
- * React hook for managing zones data from Supabase
+ * React hook for managing zones data from the database
  * 
  * @example
  * ```tsx
@@ -47,7 +47,7 @@ export function useZones(): UseZonesResult {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const isSupabaseConfigured = zonesApi.isAvailable()
+  const isDatabaseAvailable = zonesApi.isAvailable()
 
   const featureCollection: FeatureCollection<Polygon> = {
     type: 'FeatureCollection',
@@ -66,9 +66,9 @@ export function useZones(): UseZonesResult {
   }
 
   const refresh = useCallback(async () => {
-    if (!isSupabaseConfigured) {
+    if (!isDatabaseAvailable) {
       setIsLoading(false)
-      setError('Supabase not configured')
+      setError('Database not available')
       return
     }
 
@@ -85,11 +85,11 @@ export function useZones(): UseZonesResult {
     } finally {
       setIsLoading(false)
     }
-  }, [isSupabaseConfigured])
+  }, [isDatabaseAvailable])
 
   const publish = useCallback(async (fc: FeatureCollection<Polygon>) => {
-    if (!isSupabaseConfigured) {
-      throw new Error('Supabase not configured')
+    if (!isDatabaseAvailable) {
+      throw new Error('Database not available')
     }
 
     setIsLoading(true)
@@ -105,11 +105,11 @@ export function useZones(): UseZonesResult {
     } finally {
       setIsLoading(false)
     }
-  }, [isSupabaseConfigured])
+  }, [isDatabaseAvailable])
 
   const deleteAll = useCallback(async () => {
-    if (!isSupabaseConfigured) {
-      throw new Error('Supabase not configured')
+    if (!isDatabaseAvailable) {
+      throw new Error('Database not available')
     }
 
     setIsLoading(true)
@@ -125,7 +125,7 @@ export function useZones(): UseZonesResult {
     } finally {
       setIsLoading(false)
     }
-  }, [isSupabaseConfigured])
+  }, [isDatabaseAvailable])
 
   // Initial load
   useEffect(() => {
@@ -137,7 +137,7 @@ export function useZones(): UseZonesResult {
     featureCollection,
     isLoading,
     error,
-    isSupabaseConfigured,
+    isDatabaseAvailable,
     refresh,
     publish,
     deleteAll,

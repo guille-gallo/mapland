@@ -1,6 +1,6 @@
 /**
- * Database types for Supabase
- * Generated based on our schema, can be auto-generated with Supabase CLI
+ * Database types for the Neon Postgres schema
+ * Generated based on our schema
  */
 
 export type ZoneType = 'danger' | 'suggested'

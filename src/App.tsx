@@ -1,7 +1,8 @@
 import './App.css'
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Link } from 'react-router-dom'
-import { AuthScreen, useAuth } from '@guille-gallo/auth-kit'
+import { authClient } from './services/auth'
+import AuthScreen from './components/AuthScreen'
 
 const MapView = lazy(() => import('./components/MapView'))
 const Editor = lazy(() => import('./pages/Editor'))
@@ -76,10 +77,13 @@ const DefaultLoader = () => (
 )
 
 export default function App() {
-  const { session, isLoading, authError, displayName, signInWithGoogle, signOut } = useAuth()
+  const { data: session, isPending } = authClient.useSession()
 
-  if (isLoading) return <DefaultLoader />
-  if (!session) return <AuthScreen error={authError} onSignIn={signInWithGoogle} />
+  if (isPending) return <DefaultLoader />
+  if (!session?.user) return <AuthScreen />
+
+  const displayName = session.user.name || session.user.email
+  const signOut = () => authClient.signOut()
 
   return (
     <BrowserRouter>

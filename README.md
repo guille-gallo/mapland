@@ -6,7 +6,7 @@ A zone management application for creating, editing, and displaying geographic z
 
 - 🗺️ **Interactive Map View** - Display zones on a Mapbox GL map with click-to-view details
 - ✏️ **Zone Editor** - Draw and edit polygons using OpenLayers
-- ☁️ **Cloud Sync** - Publish zones to Supabase with PostGIS for spatial queries
+- ☁️ **Cloud Sync** - Save zones to Neon Postgres with PostGIS for spatial queries
 - 📱 **Mobile API** - REST endpoints for geofencing (point-in-polygon checks)
 - 🎨 **Zone Types** - Support for danger zones, suggested zones, and boundary definitions
 
@@ -17,7 +17,7 @@ A zone management application for creating, editing, and displaying geographic z
 | Frontend | React 19 + TypeScript | UI framework |
 | Map View | Mapbox GL JS | Public map display |
 | Editor | OpenLayers | Zone drawing/editing |
-| Backend | Supabase + PostGIS | Database with spatial queries |
+| Backend | Neon Postgres + PostGIS, Neon Auth, Neon Realtime | Database, login, live tracking/chat |
 | Hosting | Vercel | Static hosting + serverless functions |
 | Build | Vite | Development and bundling |
 
@@ -37,7 +37,7 @@ A zone management application for creating, editing, and displaying geographic z
 │  GeoJSON FeatureCollection (EPSG:4326)                          │
 │           │                                                      │
 │           ├── [Save] ──→ localStorage                           │
-│           └── [Publish] → Supabase (PostGIS)                    │
+│           └── [Save] → /api/zones → Neon (PostGIS)              │
 └─────────────────────────────────────────────────────────────────┘
                               │
                               ▼
@@ -45,7 +45,7 @@ A zone management application for creating, editing, and displaying geographic z
 │                      MAP VIEW (/)                                │
 │                      Mapbox GL JS                                │
 │                                                                  │
-│  Fetch zones: Supabase → localStorage → DEFAULT_ZONES           │
+│  Fetch zones: Neon → localStorage → DEFAULT_ZONES               │
 │           │                                                      │
 │           ▼                                                      │
 │  GeoJSON FeatureCollection → Mapbox Source → Map Layers         │
@@ -70,7 +70,7 @@ A zone management application for creating, editing, and displaying geographic z
 | OpenLayers (internal) | EPSG:3857 (Web Mercator) | Meters | `[243900.5, 5069850.3]` |
 | GeoJSON (storage) | EPSG:4326 (WGS84) | Degrees | `[2.1734, 41.3851]` |
 | Mapbox GL | EPSG:4326 (WGS84) | Degrees | `[2.1734, 41.3851]` |
-| Supabase/PostGIS | EPSG:4326 (WGS84) | Degrees | `POINT(2.1734 41.3851)` |
+| PostGIS | EPSG:4326 (WGS84) | Degrees | `POINT(2.1734 41.3851)` |
 
 ### OpenLayers ↔ GeoJSON Conversion
 
@@ -118,8 +118,9 @@ src/
 │           ├── ZonePropertiesPanel.tsx  # Edit zone metadata
 │           └── ZoneListSidebar.tsx      # Zone list with selection
 ├── services/
-│   ├── supabase.ts          # Supabase client
-│   └── zonesApi.ts          # Zone CRUD operations
+│   ├── auth.ts              # Neon Auth client
+│   ├── realtime.ts          # Neon Realtime client + live-query endpoints
+│   └── zonesApi.ts          # Zone API calls
 ├── types/
 │   └── zone.ts              # Zone types and configs
 ├── data/
@@ -130,13 +131,13 @@ src/
 
 api/                         # Vercel serverless functions
 ├── zones/
-│   ├── index.ts             # GET /api/zones
+│   ├── index.ts             # GET/PUT/DELETE /api/zones (writes need login)
 │   └── check.ts             # POST /api/zones/check
+├── tracking/                # Mobile location updates + live query (backoffice)
+└── messages/                # Chat messages + live query
 
-supabase/
-└── migrations/
-    ├── 001_create_zones.sql
-    └── 002_add_boundary_zone_type.sql
+db/
+└── migrations/              # 001 zones, 002 boundary type, 003 tracking + messages
 ```
 
 ## Getting Started
@@ -145,56 +146,30 @@ supabase/
 
 - Node.js 18+
 - Mapbox account (for access token)
-- Supabase project (optional, for cloud sync)
+- Neon project with Auth and Realtime enabled (see `neon.ts`)
 
 ### Environment Variables
 
-Create a `.env` file:
+Run `neon env pull` (writes `DATABASE_URL`, `NEON_AUTH_*`, `NEON_REALTIME_*` to `.env.local`), then add:
 
 ```env
 VITE_MAPBOX_TOKEN=pk.your_mapbox_token
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_ANON_KEY=your_anon_key
+VITE_NEON_AUTH_URL=$NEON_AUTH_BASE_URL
+VITE_NEON_REALTIME_URL=$NEON_REALTIME_URL
 ```
 
 ### Installation
 
 ```bash
-npm install
-npm run dev
+pnpm install
+pnpm dev        # app + /api routes (served by a Vite dev plugin)
 ```
+
+Open `/simulator.html` to send fake mobile users to the map.
 
 ### Database Setup
 
-Run the migrations in your Supabase SQL Editor:
-
-```sql
--- Enable PostGIS
-CREATE EXTENSION IF NOT EXISTS postgis;
-
--- Create zones table
-CREATE TABLE zones (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  name VARCHAR(255),
-  zone_type VARCHAR(50) NOT NULL CHECK (zone_type IN ('danger', 'suggested', 'boundary')),
-  geometry GEOMETRY(Polygon, 4326) NOT NULL,
-  message TEXT,
-  created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW()
-);
-
--- Spatial index for fast queries
-CREATE INDEX zones_geometry_idx ON zones USING GIST (geometry);
-
--- Enable Row Level Security
-ALTER TABLE zones ENABLE ROW LEVEL SECURITY;
-
--- Allow public read access
-CREATE POLICY "Zones are viewable by everyone" ON zones FOR SELECT USING (true);
-CREATE POLICY "Anyone can insert zones" ON zones FOR INSERT WITH CHECK (true);
-CREATE POLICY "Anyone can update zones" ON zones FOR UPDATE USING (true);
-CREATE POLICY "Anyone can delete zones" ON zones FOR DELETE USING (true);
-```
+Apply the SQL files in `db/migrations/` in order (Neon SQL Editor, or `neon psql`).
 
 ## API Reference
 
@@ -261,8 +236,7 @@ Check if a point is inside any zone.
 2. Select zone type (Danger 🔴 or Suggested 🟢)
 3. Draw polygon on map
 4. Click zone to select → Edit properties in side panel
-5. **Save** to persist locally
-6. **Publish** to sync to Supabase cloud
+5. **Save** to store zones in the database (replaces all zones)
 
 ### Map View
 
@@ -270,7 +244,7 @@ Check if a point is inside any zone.
 2. Click any zone to see details in bottom sheet
 3. Expand sheet for full metadata (ID, timestamps)
 4. Status indicator shows data source:
-   - ☁️ = Loaded from Supabase
+   - ☁️ = Loaded from the database
    - 💾 = Loaded from localStorage
    - 📍 = Using default zones
 
@@ -312,7 +286,7 @@ if (inZone) {
 
 ### Priority Order (MapView)
 
-1. **Supabase** (if configured and has data)
+1. **Neon database** (via `/api/zones`, if it has data)
 2. **localStorage** (browser cache)
 3. **DEFAULT_ZONES** (hardcoded fallback)
 

@@ -1,19 +1,6 @@
 import type { Feature, FeatureCollection, Polygon } from 'geojson'
-import { supabase, isSupabaseConfigured } from './supabase'
 import type { ZoneType } from '../types/zone'
-
-/**
- * Database row type for zones table
- */
-interface ZoneRow {
-  id: string
-  name: string
-  zone_type: string
-  geometry: Polygon
-  message: string | null
-  created_at: string
-  updated_at: string
-}
+import { getAuthToken } from './auth'
 
 /**
  * Zone data structure for API operations
@@ -51,18 +38,38 @@ export interface PointCheckResult {
 }
 
 /**
- * Convert a database row to Zone object
+ * Convert a GeoJSON Feature (as returned by /api/zones) to a Zone
  */
-function rowToZone(row: ZoneRow): Zone {
+function featureToZone(feature: Feature<Polygon>): Zone {
+  const p = feature.properties || {}
   return {
-    id: row.id,
-    name: row.name,
-    zoneType: row.zone_type as ZoneType,
-    geometry: row.geometry,
-    message: row.message,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    id: String(feature.id),
+    name: p.name,
+    zoneType: p.zoneType as ZoneType,
+    geometry: feature.geometry,
+    message: p.message ?? null,
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
   }
+}
+
+const API_BASE = '/api/zones'
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = await getAuthToken()
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init?.headers,
+    },
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.error || `Request failed with status ${res.status}`)
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T
 }
 
 /**
@@ -98,247 +105,49 @@ export function featureToZoneData(feature: Feature<Polygon>): ZoneData {
 }
 
 /**
- * Zones API service
+ * Zones API service (backed by Neon via the /api/zones routes)
  */
 export const zonesApi = {
-  /**
-   * Check if Supabase is configured and available
-   */
+  /** Zones are always served by the API routes */
   isAvailable(): boolean {
-    return isSupabaseConfigured()
+    return true
   },
 
-  /**
-   * Fetch all zones from database
-   */
+  /** Fetch all zones from the database */
   async getAll(): Promise<Zone[]> {
-    if (!supabase) {
-      console.warn('Supabase not configured, returning empty array')
-      return []
-    }
-
-    const { data, error } = await supabase
-      .from('zones')
-      .select('*')
-      .order('created_at', { ascending: false })
-
-    if (error) {
-      console.error('Failed to fetch zones:', error)
-      throw new Error(`Failed to fetch zones: ${error.message}`)
-    }
-
-    return ((data || []) as ZoneRow[]).map(rowToZone)
+    const fc = await request<FeatureCollection<Polygon>>('')
+    return fc.features.map(featureToZone)
   },
 
-  /**
-   * Fetch all zones as GeoJSON FeatureCollection
-   */
+  /** Fetch all zones as GeoJSON FeatureCollection */
   async getAllAsGeoJSON(): Promise<FeatureCollection<Polygon>> {
-    const zones = await this.getAll()
-    return {
-      type: 'FeatureCollection',
-      features: zones.map(zoneToFeature),
-    }
+    return request<FeatureCollection<Polygon>>('')
   },
 
-  /**
-   * Fetch a single zone by ID
-   */
-  async getById(id: string): Promise<Zone | null> {
-    if (!supabase) {
-      console.warn('Supabase not configured')
-      return null
-    }
-
-    const { data, error } = await supabase
-      .from('zones')
-      .select('*')
-      .eq('id', id)
-      .single()
-
-    if (error) {
-      if (error.code === 'PGRST116') {
-        return null // Not found
-      }
-      console.error('Failed to fetch zone:', error)
-      throw new Error(`Failed to fetch zone: ${error.message}`)
-    }
-
-    return rowToZone(data as ZoneRow)
-  },
-
-  /**
-   * Create a new zone
-   */
-  async create(zoneData: ZoneData): Promise<Zone> {
-    if (!supabase) {
-      throw new Error('Supabase not configured')
-    }
-
-    const { data, error } = await supabase
-      .from('zones')
-      .insert({
-        name: zoneData.name,
-        zone_type: zoneData.zoneType,
-        geometry: zoneData.geometry,
-        message: zoneData.message || null,
-      })
-      .select()
-      .single()
-
-    if (error) {
-      console.error('Failed to create zone:', error)
-      throw new Error(`Failed to create zone: ${error.message}`)
-    }
-
-    return rowToZone(data as ZoneRow)
-  },
-
-  /**
-   * Update an existing zone
-   */
-  async update(id: string, zoneData: Partial<ZoneData>): Promise<Zone> {
-    if (!supabase) {
-      throw new Error('Supabase not configured')
-    }
-
-    const updatePayload: Record<string, unknown> = {}
-    if (zoneData.name !== undefined) updatePayload.name = zoneData.name
-    if (zoneData.zoneType !== undefined) updatePayload.zone_type = zoneData.zoneType
-    if (zoneData.geometry !== undefined) updatePayload.geometry = zoneData.geometry
-    if (zoneData.message !== undefined) updatePayload.message = zoneData.message
-
-    const { data, error } = await supabase
-      .from('zones')
-      .update(updatePayload)
-      .eq('id', id)
-      .select()
-      .single()
-
-    if (error) {
-      console.error('Failed to update zone:', error)
-      throw new Error(`Failed to update zone: ${error.message}`)
-    }
-
-    return rowToZone(data as ZoneRow)
-  },
-
-  /**
-   * Delete a zone
-   */
-  async delete(id: string): Promise<void> {
-    if (!supabase) {
-      throw new Error('Supabase not configured')
-    }
-
-    const { error } = await supabase
-      .from('zones')
-      .delete()
-      .eq('id', id)
-
-    if (error) {
-      console.error('Failed to delete zone:', error)
-      throw new Error(`Failed to delete zone: ${error.message}`)
-    }
-  },
-
-  /**
-   * Delete all zones
-   */
+  /** Delete all zones */
   async deleteAll(): Promise<void> {
-    if (!supabase) {
-      throw new Error('Supabase not configured')
-    }
-
-    const { error } = await supabase
-      .from('zones')
-      .delete()
-      .neq('id', '00000000-0000-0000-0000-000000000000') // Delete all (neq to impossible id)
-
-    if (error) {
-      console.error('Failed to delete all zones:', error)
-      throw new Error(`Failed to delete all zones: ${error.message}`)
-    }
+    await request<void>('', { method: 'DELETE' })
   },
 
   /**
-   * Publish a FeatureCollection to the database (replaces all zones)
+   * Publish a FeatureCollection to the database (replaces all zones atomically)
    * Includes all zone types: danger, suggested, and boundary
    */
   async publishAll(featureCollection: FeatureCollection<Polygon>): Promise<Zone[]> {
-    if (!supabase) {
-      throw new Error('Supabase not configured')
-    }
-
-    // Delete all existing zones first
-    await this.deleteAll()
-
-    // Insert all zones (including boundary)
-    const zonesToInsert = featureCollection.features
-      .map((feature) => {
-        const props = feature.properties || {}
-        const zoneType = props.zoneType || 'danger'
-        return {
-          // Boundary zones can have empty name, others get 'Unnamed Zone' as fallback
-          name: zoneType === 'boundary' ? (props.name || '') : (props.name || 'Unnamed Zone'),
-          zone_type: zoneType,
-          geometry: feature.geometry,
-          message: props.message || null,
-        }
-      })
-
-    if (zonesToInsert.length === 0) {
-      return []
-    }
-
-    const { data, error } = await supabase
-      .from('zones')
-      .insert(zonesToInsert)
-      .select()
-
-    if (error) {
-      console.error('Failed to publish zones:', error)
-      throw new Error(`Failed to publish zones: ${error.message}`)
-    }
-
-    return ((data || []) as ZoneRow[]).map(rowToZone)
+    const fc = await request<FeatureCollection<Polygon>>('', {
+      method: 'PUT',
+      body: JSON.stringify(featureCollection),
+    })
+    return fc.features.map(featureToZone)
   },
 
-  /**
-   * Check if a point is inside any zone
-   * Uses PostGIS ST_Contains for accurate spatial query
-   */
+  /** Check if a point is inside any zone (PostGIS ST_Contains) */
   async checkPoint(latitude: number, longitude: number): Promise<PointCheckResult> {
-    if (!supabase) {
-      throw new Error('Supabase not configured')
-    }
-
-    const { data, error } = await supabase
-      .rpc('check_point_in_zones', { lng: longitude, lat: latitude })
-
-    if (error) {
-      console.error('Failed to check point:', error)
-      throw new Error(`Failed to check point: ${error.message}`)
-    }
-
-    interface CheckPointRow {
-      zone_id: string
-      zone_name: string
-      zone_type: string
-      message: string | null
-    }
-
-    const zones = ((data || []) as CheckPointRow[]).map((row) => ({
-      id: row.zone_id,
-      name: row.zone_name,
-      zoneType: row.zone_type as ZoneType,
-      message: row.message,
-    }))
-
-    return {
-      inside: zones.length > 0,
-      zones,
-    }
+    const { inside, zones } = await request<PointCheckResult>('/check', {
+      method: 'POST',
+      body: JSON.stringify({ latitude, longitude }),
+    })
+    return { inside, zones }
   },
 }
 

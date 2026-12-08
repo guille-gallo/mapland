@@ -1,59 +1,51 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import type { TrackedUser } from '../types/realtime'
-import { supabase } from '../services/supabase'
-import { 
-  getMessageChannel, 
-  OPERATOR_PHONE_NUMBER,
-  BACKOFFICE_CHANNEL,
-  type ChatMessage 
-} from '../types/realtime'
-import type { RealtimeChannel } from '@supabase/supabase-js'
+import { OPERATOR_PHONE_NUMBER, type ChatMessage } from '../types/realtime'
+import { fetchConversationQuery, sendBackofficeMessage, type MessageRow } from '../services/realtime'
+import { useLiveRows } from '../hooks/useLiveRows'
 
 interface UserPanelProps {
   user: TrackedUser | null
   onClose: () => void
 }
 
+const rowToChatMessage = (row: MessageRow): ChatMessage => ({
+  id: row.id,
+  type: row.type,
+  content: row.content ?? undefined,
+  command: row.command ?? undefined,
+  sender: { id: row.sender_id, name: row.sender_name, type: row.sender_type },
+  recipientId: row.recipient_id,
+  timestamp: row.created_at.toISOString(),
+})
+
 export default function UserPanel({ user, onClose }: UserPanelProps) {
   const [message, setMessage] = useState('')
   const [sending, setSending] = useState(false)
-  const [messages, setMessages] = useState<ChatMessage[]>([])
   const [showChat, setShowChat] = useState(false)
-  const channelRef = useRef<RealtimeChannel | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const userId = user?.user.userId ?? null
 
-  // Subscribe to backoffice channel for incoming messages
+  // Live conversation with this user (Neon Realtime)
+  const { data } = useLiveRows<MessageRow>(userId, () => fetchConversationQuery(userId!))
+  const messages = useMemo(
+    () => [...(data ?? [])].reverse().map(rowToChatMessage), // query is newest-first
+    [data]
+  )
+
+  // Auto-open chat when a new message from the user arrives
+  const lastIncomingRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!supabase || !user) return
+    const lastIncoming = [...messages].reverse().find((m) => m.sender.type === 'mobile')?.id ?? null
+    if (lastIncomingRef.current !== null && lastIncoming !== lastIncomingRef.current) setShowChat(true)
+    lastIncomingRef.current = lastIncoming
+  }, [messages])
 
-    const channel = supabase.channel(BACKOFFICE_CHANNEL)
-    
-    channel.on('broadcast', { event: 'message' }, ({ payload }) => {
-      const msg = payload as ChatMessage
-      // Only show messages from this user
-      if (msg.sender.id === user.user.userId) {
-        setMessages(prev => [...prev, msg])
-        // Auto-open chat when message received
-        setShowChat(true)
-      }
-    })
-
-    channel.subscribe()
-    channelRef.current = channel
-
-    return () => {
-      if (channelRef.current && supabase) {
-        supabase.removeChannel(channelRef.current)
-        channelRef.current = null
-      }
-    }
-  }, [user?.user.userId])
-
-  // Clear messages when switching users
+  // Reset when switching users
   useEffect(() => {
-    setMessages([])
     setShowChat(false)
-  }, [user?.user.userId])
+    lastIncomingRef.current = null
+  }, [userId])
 
   // Scroll to bottom on new messages
   useEffect(() => {
@@ -61,52 +53,24 @@ export default function UserPanel({ user, onClose }: UserPanelProps) {
   }, [messages])
 
   const sendMessage = useCallback(async (type: 'text' | 'command') => {
-    if (!user || !supabase) return
+    if (!userId) return
     if (type === 'text' && !message.trim()) return
-    
+
     setSending(true)
-
     try {
-      const channel = supabase.channel(getMessageChannel(user.user.userId))
-      await channel.subscribe()
-
-      const payload: ChatMessage = {
-        id: crypto.randomUUID(),
-        type,
-        recipientId: user.user.userId,
-        sender: {
-          id: 'backoffice',
-          name: 'Operator',
-          type: 'backoffice',
-        },
-        timestamp: new Date().toISOString(),
-        ...(type === 'text' 
-          ? { content: message.trim() }
-          : { 
-              command: { 
-                type: 'call_operator',
-                data: { phoneNumber: OPERATOR_PHONE_NUMBER }
-              } 
-            }
-        ),
-      }
-
-      await channel.send({
-        type: 'broadcast',
-        event: 'message',
-        payload,
-      })
-
-      await supabase.removeChannel(channel)
-
-      setMessages(prev => [...prev, payload])
+      await sendBackofficeMessage(
+        type === 'text'
+          ? { recipientId: userId, type, content: message.trim() }
+          : { recipientId: userId, type, command: { type: 'call_operator', data: { phoneNumber: OPERATOR_PHONE_NUMBER } } }
+      )
+      // The live query delivers the stored message
       setMessage('')
     } catch (error) {
       console.error('Failed to send message:', error)
     } finally {
       setSending(false)
     }
-  }, [user, message])
+  }, [userId, message])
 
   if (!user) return null
 

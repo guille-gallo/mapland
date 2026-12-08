@@ -1,9 +1,7 @@
-import { supabase, isSupabaseConfigured } from './supabase'
-import { geofencing, type GeofenceResult } from './geofencing'
-import type { RealtimeChannel } from '@supabase/supabase-js'
+import { geofencing } from './geofencing'
+import { apiRequest } from './config'
 
-// Realtime protocol types (mirrored from web)
-export const TRACKING_CHANNEL = 'mapland:tracking'
+// Tracking protocol types (mirrored from web)
 export const LOCATION_BROADCAST_INTERVAL = 3000 // 3 seconds
 
 export type UserStatus = 'active' | 'inactive' | 'sos'
@@ -37,11 +35,10 @@ export interface LocationPayload {
 }
 
 /**
- * Service for broadcasting user location to Supabase Realtime channel.
- * The web MapView subscribes to this channel to display user markers.
+ * Service for sending the user's location to the Mapland API (/api/tracking).
+ * Each update is stored in Neon; the web MapView sees it live via Neon Realtime.
  */
 class LocationBroadcastService {
-  private channel: RealtimeChannel | null = null
   private userInfo: UserInfo | null = null
   private currentStatus: UserStatus = 'active'
   private isConnected = false
@@ -50,44 +47,18 @@ class LocationBroadcastService {
    * Initialize the broadcast service with user info
    */
   async initialize(userInfo: UserInfo): Promise<boolean> {
-    if (!isSupabaseConfigured() || !supabase) {
-      console.warn('[Broadcast] Supabase not configured')
-      return false
-    }
-
     this.userInfo = userInfo
-
-    try {
-      this.channel = supabase.channel(TRACKING_CHANNEL)
-
-      await new Promise<void>((resolve, reject) => {
-        this.channel!.subscribe((status) => {
-          console.log(`[Broadcast] Channel status: ${status}`)
-          
-          if (status === 'SUBSCRIBED') {
-            this.isConnected = true
-            resolve()
-          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            this.isConnected = false
-            reject(new Error(`Channel ${status}`))
-          }
-        })
-      })
-
-      console.log('[Broadcast] Connected to channel')
-      return true
-    } catch (error) {
-      console.error('[Broadcast] Failed to connect:', error)
-      return false
-    }
+    this.isConnected = true // set false if a request fails, true again on success
+    console.log('[Broadcast] Ready')
+    return true
   }
 
   /**
-   * Broadcast current location
+   * Send current location
    */
   async broadcastLocation(position: GeoPosition): Promise<void> {
-    if (!this.channel || !this.userInfo || !this.isConnected) {
-      console.warn('[Broadcast] Not connected, skipping broadcast')
+    if (!this.userInfo) {
+      console.warn('[Broadcast] Not initialized, skipping broadcast')
       return
     }
 
@@ -107,12 +78,10 @@ class LocationBroadcastService {
     }
 
     try {
-      await this.channel.send({
-        type: 'broadcast',
-        event: 'location',
-        payload,
-      })
+      await apiRequest('POST', '/tracking', payload)
+      this.isConnected = true
     } catch (error) {
+      this.isConnected = false
       console.error('[Broadcast] Failed to send location:', error)
     }
   }
@@ -122,21 +91,10 @@ class LocationBroadcastService {
    */
   async setStatus(status: UserStatus): Promise<void> {
     this.currentStatus = status
-
-    if (!this.channel || !this.userInfo || !this.isConnected) {
-      return
-    }
+    if (!this.userInfo) return
 
     try {
-      await this.channel.send({
-        type: 'broadcast',
-        event: 'status',
-        payload: {
-          user: this.userInfo,
-          status,
-          timestamp: new Date().toISOString(),
-        },
-      })
+      await apiRequest('PATCH', '/tracking', { userId: this.userInfo.userId, status })
       console.log(`[Broadcast] Status changed to: ${status}`)
     } catch (error) {
       console.error('[Broadcast] Failed to send status:', error)
@@ -158,31 +116,17 @@ class LocationBroadcastService {
   }
 
   /**
-   * Disconnect and send leave event
+   * Stop tracking and remove this user from the map
    */
   async disconnect(): Promise<void> {
-    if (this.channel && this.userInfo) {
+    if (this.userInfo) {
       try {
-        // Send leave event
-        await this.channel.send({
-          type: 'broadcast',
-          event: 'leave',
-          payload: {
-            userId: this.userInfo.userId,
-            timestamp: new Date().toISOString(),
-          },
-        })
+        await apiRequest('DELETE', '/tracking', { userId: this.userInfo.userId })
       } catch (error) {
-        console.warn('[Broadcast] Failed to send leave event:', error)
-      }
-
-      // Remove channel
-      if (supabase) {
-        supabase.removeChannel(this.channel)
+        console.warn('[Broadcast] Failed to send leave:', error)
       }
     }
 
-    this.channel = null
     this.userInfo = null
     this.isConnected = false
     this.currentStatus = 'active'
@@ -191,7 +135,7 @@ class LocationBroadcastService {
   }
 
   /**
-   * Check if connected
+   * Check if the last request succeeded
    */
   getIsConnected(): boolean {
     return this.isConnected
